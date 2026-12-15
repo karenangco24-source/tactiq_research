@@ -9,9 +9,9 @@ from tts import speech_player
 GREEN = "#267044"
 RED = "#A52222"
 RED_BG = "#FCE5E3"
-NAVY = "#203C50"
-INK = "#26343A"
-SECONDARY = "#52636A"
+NAVY = "#D8C5FF"
+INK = "#F3EEFF"
+SECONDARY = "#D0C4E3"
 BORDER = "#C9CEC6"
 
 
@@ -22,8 +22,8 @@ def _v(x):
 def _swatch(color, label):
     return (
         f'<span style="display:inline-flex;align-items:center;'
-        f'gap:7px;margin-right:18px;color:{INK};font-size:14px;'
-        f'font-weight:600">'
+        f'gap:7px;margin-right:18px;color:#F3EEFF !important;'
+        f'font-size:14px;font-weight:600">'
         f'<span style="width:13px;height:13px;background:{color};'
         f'border:1px solid rgba(0,0,0,.15);border-radius:3px;'
         f'display:inline-block"></span>'
@@ -36,16 +36,17 @@ def render_results(r, key: str = "r"):
     st.markdown("""
     <style>
     .result-heading {
-        color: #203C50 !important;
-        font-family: 'Lora', serif;
-        font-size: 27px;
-        font-weight: 700;
-        margin-bottom: 5px;
+        color: #D8C5FF !important;
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-size: 29px;
+        font-weight: 800;
+        margin-bottom: 8px;
     }
 
     .result-description {
-        color: #52636A !important;
-        font-size: 14px;
+        color: #D0C4E3 !important;
+        font-size: 15px;
+        font-weight: 500;
         margin-bottom: 20px;
     }
 
@@ -65,8 +66,12 @@ def render_results(r, key: str = "r"):
         overflow-wrap: anywhere;
     }
 
+    .translated-text * {
+        color: #26343A !important;
+    }
+
     .suspicious-word {
-        background: #FCE5E3;
+        background: #FCE5E3 !important;
         color: #922020 !important;
         font-weight: 700;
         border-bottom: 2px solid #A52222;
@@ -75,62 +80,133 @@ def render_results(r, key: str = "r"):
     }
 
     .result-note {
-        color: #46575E !important;
+        color: #D0C4E3 !important;
         font-size: 13px;
         line-height: 1.7;
     }
 
     .result-label {
-        color: #203C50 !important;
+        color: #D8C5FF !important;
         font-size: 15px;
         font-weight: 700;
     }
 
     .result-value {
+        color: #F3EEFF !important;
+    }
+
+    [data-testid="stMarkdownContainer"],
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li,
+    [data-testid="stMarkdownContainer"] span,
+    [data-testid="stMarkdownContainer"] label,
+    [data-testid="stMarkdownContainer"] div {
+        color: #F3EEFF !important;
+    }
+
+    [data-testid="stMarkdownContainer"] strong,
+    [data-testid="stMarkdownContainer"] b {
+        color: #FFFFFF !important;
+        font-weight: 700 !important;
+    }
+
+    [data-testid="stMarkdownContainer"] .translated-text,
+    [data-testid="stMarkdownContainer"] .translated-text * {
         color: #26343A !important;
     }
 
+    [data-testid="stMarkdownContainer"] .suspicious-word {
+        color: #922020 !important;
+    }
+
     [data-testid="stMetricLabel"],
-    [data-testid="stMetricLabel"] p {
-        color: #52636A !important;
+    [data-testid="stMetricLabel"] p,
+    [data-testid="stMetricLabel"] label {
+        color: #D0C4E3 !important;
     }
 
-    [data-testid="stMetricValue"] {
-        color: #203C50 !important;
+    [data-testid="stMetricValue"],
+    [data-testid="stMetricValue"] div {
+        color: #FFFFFF !important;
     }
 
-    .stTabs [data-baseweb="tab"] {
-        color: #46575E !important;
-        font-weight: 700;
+    [data-testid="stMetricDelta"],
+    [data-testid="stMetricDelta"] div {
+        color: #D0C4E3 !important;
     }
 
-    .stTabs [aria-selected="true"] {
-        color: #203C50 !important;
+    .stTabs [data-baseweb="tab"],
+    .stTabs [data-baseweb="tab"] p,
+    .stTabs [data-baseweb="tab"] span {
+        color: #D0C4E3 !important;
+        font-weight: 700 !important;
+    }
+
+    .stTabs [aria-selected="true"],
+    .stTabs [aria-selected="true"] p,
+    .stTabs [aria-selected="true"] span {
+        color: #D8C5FF !important;
     }
 
     [data-testid="stCaptionContainer"],
-    [data-testid="stCaptionContainer"] p {
-        color: #52636A !important;
+    [data-testid="stCaptionContainer"] p,
+    [data-testid="stCaptionContainer"] span,
+    .stCaption,
+    .stCaption p {
+        color: #D0C4E3 !important;
+        opacity: 1 !important;
     }
 
     [data-testid="stExpander"] {
-        background: #FFFFFF;
-        border: 1px solid #C9CEC6;
+        border: 1px solid #49365F !important;
         border-radius: 10px;
     }
 
     [data-testid="stExpander"] summary,
-    [data-testid="stExpander"] summary p {
-        color: #203C50 !important;
+    [data-testid="stExpander"] summary p,
+    [data-testid="stExpander"] summary span {
+        color: #D8C5FF !important;
     }
 
-    [data-testid="stAlert"] p {
-        color: #26343A !important;
+    [data-testid="stExpander"] [data-testid="stMarkdownContainer"],
+    [data-testid="stExpander"] [data-testid="stMarkdownContainer"] p,
+    [data-testid="stExpander"] [data-testid="stMarkdownContainer"] span,
+    [data-testid="stExpander"] [data-testid="stMarkdownContainer"] li {
+        color: #F3EEFF !important;
     }
 
-    .stMarkdown, .stMarkdown p,
-    .stMarkdown li {
-        color: #26343A;
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] span,
+    [data-testid="stAlert"] div,
+    [data-testid="stAlert"] label {
+        color: #F3EEFF !important;
+        opacity: 1 !important;
+    }
+
+    [data-testid="stAlert"] svg {
+        color: #D8C5FF !important;
+        fill: #D8C5FF !important;
+    }
+
+    [data-testid="stSubheader"],
+    [data-testid="stSubheader"] p,
+    [data-testid="stSubheader"] h3 {
+        color: #D8C5FF !important;
+    }
+
+    [data-testid="stAudio"] {
+        color-scheme: dark;
+    }
+
+    [data-testid="stCheckbox"] label,
+    [data-testid="stCheckbox"] p,
+    [data-testid="stCheckbox"] span {
+        color: #F3EEFF !important;
+    }
+
+    .stButton button,
+    .stButton button p {
+        color: #F3EEFF !important;
     }
 
     </style>
