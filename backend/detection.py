@@ -1,4 +1,3 @@
-
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
@@ -93,114 +92,27 @@ def _extract(binary) -> List[Dot]:
     return filtered if len(filtered) >= 6 else raw
 
 
-def _candidate_score(dots):
-    if len(dots) < 6:
-        return -1.0
-
-    areas = np.array(
-        [d.area for d in dots],
-        dtype=float
-    )
-
-    area_cv = float(
-        areas.std() / max(areas.mean(), 1.0)
-    )
-
-    pts = np.array(
-        [[d.x, d.y] for d in dots],
-        dtype=float
-    )
-
-    if len(pts) > 1000:
-        pts = pts[:1000]
-
-    distances = []
-
-    for start in range(0, len(pts), 250):
-        chunk = pts[start:start + 250]
-
-        dd = np.linalg.norm(
-            chunk[:, None, :] - pts[None, :, :],
-            axis=2
-        )
-
-        rows = np.arange(len(chunk))
-        cols = np.arange(start, start + len(chunk))
-
-        dd[rows, cols] = np.inf
-
-        distances.extend(dd.min(axis=1).tolist())
-
-    distances = np.array(distances)
-
-    distance_cv = float(
-        distances.std() / max(distances.mean(), 1.0)
-    )
-
-    shape_score = 1.0 / (1.0 + area_cv)
-    spacing_score = 1.0 / (1.0 + distance_cv)
-
-    count_score = math.sqrt(min(len(dots), 1000))
-
-    return count_score * (
-        0.45 * shape_score +
-        0.55 * spacing_score
-    )
-
-
 def detect_dots(pre: PreprocessResult):
-    gray = pre.gray
-    enhanced = pre.enhanced
+    g = pre.gray.astype(np.float32)
+    s = max(2.0, min(g.shape[:2]) * 0.006)  # dot scale, tune on your data
+    dog = cv2.GaussianBlur(g, (0, 0), s) - cv2.GaussianBlur(g, (0, 0), s * 1.6)
 
-    candidates = [
-        pre.binary
-    ]
+    best_dots, best_binary = [], np.zeros(g.shape[:2], np.uint8)
 
-    for block_size, c_value in [
-        (21, 4),
-        (31, 5),
-        (41, 7),
-        (51, 9)
-    ]:
-        if min(enhanced.shape) > block_size:
-            threshold = cv2.adaptiveThreshold(
-                enhanced,
-                255,
-                cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                cv2.THRESH_BINARY_INV,
-                block_size,
-                c_value
-            )
+    margin = int(4 * s)  # ignore junk at the image edge
 
-            candidates.append(threshold)
+    for resp in (dog, -dog):  # bright side and shadow side of embossed dots
+        mask = (resp > resp.mean() + 2.5 * resp.std()).astype(np.uint8) * 255
 
-    if gray.min() != gray.max():
-        _, otsu = cv2.threshold(
-            enhanced,
-            0,
-            255,
-            cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
-        )
+        mask[:margin, :] = 0
+        mask[-margin:, :] = 0
+        mask[:, :margin] = 0
+        mask[:, -margin:] = 0
 
-        candidates.append(otsu)
+        dots = _extract(mask)
 
-    best_dots = []
-    best_binary = pre.binary
-    best_score = -1.0
-
-    for candidate in candidates:
-        for binary in (
-            candidate,
-            cv2.bitwise_not(candidate)
-        ):
-            dots = _extract(binary)
-
-            score = _candidate_score(dots)
-
-            if score > best_score:
-                best_score = score
-                best_dots = dots
-                best_binary = binary
+        if len(dots) > len(best_dots):
+            best_dots, best_binary = dots, mask
 
     return best_dots, best_binary
 
