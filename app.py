@@ -1,4 +1,4 @@
-
+import hashlib
 import streamlit as st
 
 from backend import service
@@ -6,488 +6,627 @@ from backend.errors import HTTPException
 from results_view import render_results
 
 st.set_page_config(
-    page_title="TACTIQ | Braille Translator",
+    page_title="TACTIQ | Braille Document Analysis",
     page_icon="⠿",
     layout="wide"
 )
 
+# ---------------------------------------------------------------------------
+# Braille helpers
+# Dots are numbered down the left column (1,2,3) then down the right (4,5,6),
+# so the grid is filled column by column.
+# ---------------------------------------------------------------------------
+def braille_cell(active_dots, css_class="cell", delay=0.0):
+    dots = "".join(
+        f'<i class="d{" on" if n in active_dots else ""}"></i>'
+        for n in range(1, 7)
+    )
+    return f'<span class="{css_class}" style="--delay:{delay:.2f}s">{dots}</span>'
+
+
+HERO_WORD = [
+    [2, 3, 4, 5],        # t
+    [1],                 # a
+    [1, 4],              # c
+    [2, 3, 4, 5],        # t
+    [2, 4],              # i
+    [1, 2, 3, 4, 5],     # q
+]
+
+hero_cells = "".join(
+    braille_cell(dots, "cell", delay=0.15 + i * 0.18)
+    for i, dots in enumerate(HERO_WORD)
+)
+
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Lora:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap');
 
 :root {
-    --navy: #203C50;
-    --teal: #27766B;
-    --teal-dark: #1D5D54;
-    --cream: #F3F0E8;
-    --ink: #26343A;
-    --secondary: #46575E;
-    --border: #C9CEC6;
-    --white: #FFFFFF;
+    --bg: #14111C;
+    --panel: #1C1828;
+    --raised: #252036;
+    --line: #373050;
+    --text: #EEEAF8;
+    --muted: #AEA6C6;
+    --violet: #8B5CF6;
+    --violet-strong: #6D3FE0;
+    --violet-soft: #C4B0FF;
+    --dot-off: #2D2744;
+    --display: 'Bricolage Grotesque', 'Segoe UI', sans-serif;
+    --body: 'Figtree', 'Segoe UI', sans-serif;
+}
+
+html, body, .stApp, [class*="css"] {
+    font-family: var(--body) !important;
 }
 
 .stApp {
-    background: var(--cream) !important;
-    color: var(--ink) !important;
-    font-family: 'DM Sans', sans-serif !important;
+    background: var(--bg) !important;
+    color: var(--text) !important;
 }
 
 .block-container {
-    max-width: 1180px;
-    padding: 2rem 2rem 4rem;
+    max-width: 1440px;
+    padding: 1.5rem 2.25rem 3rem;
 }
 
-#MainMenu,
-footer {
-    visibility: hidden;
-}
-
-header[data-testid="stHeader"] {
-    background: transparent !important;
-}
-
-/* GENERAL TYPOGRAPHY */
+#MainMenu, footer { visibility: hidden; }
+header[data-testid="stHeader"] { background: transparent !important; }
 
 h1, h2, h3, h4, h5, h6 {
-    color: var(--navy) !important;
-    font-family: 'Lora', serif !important;
+    font-family: var(--display) !important;
+    color: var(--text) !important;
 }
 
-.stApp p,
-.stApp li,
-.stApp label,
-.stMarkdown p {
-    color: var(--ink);
-    font-family: 'DM Sans', sans-serif;
+.stApp p, .stApp li, .stApp label {
+    font-family: var(--body) !important;
+    color: var(--text);
 }
 
-/* BRAND */
+a { color: var(--violet-soft) !important; }
 
-.brand {
-    font-family: 'DM Sans', sans-serif;
-    font-weight: 800;
-    font-size: 21px;
-    letter-spacing: 3px;
-    color: var(--navy) !important;
+/* ---------- Header ---------- */
+.top-header {
+    display: flex;
+    align-items: center;
+    padding: 4px 0 22px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 40px;
 }
+
+.brand { display: flex; align-items: center; gap: 14px; }
 
 .brand-mark {
-    color: var(--teal) !important;
-    font-size: 26px;
-    margin-right: 9px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(3, 7px);
+    grid-template-columns: repeat(2, 7px);
+    gap: 5px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
 }
+.brand-mark i { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-off); }
+.brand-mark i.on { background: var(--violet); box-shadow: 0 0 8px rgba(139,92,246,.7); }
 
-/* HERO */
-
-.hero {
-    background: var(--navy) !important;
-    padding: 48px;
-    border-radius: 20px;
-    margin: 25px 0 35px;
-    position: relative;
-    overflow: hidden;
-}
-
-.hero h1 {
-    color: #FFFFFF !important;
-    font-family: 'Lora', serif !important;
-    font-size: clamp(32px, 4vw, 48px);
-    line-height: 1.2;
-    margin: 10px 0;
-}
-
-.hero p {
-    color: #F4F5F3 !important;
-    font-size: 16px;
-    max-width: 670px;
-    line-height: 1.8;
-}
-
-.hero-tag {
-    color: #F2D4A8 !important;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    font-size: 11px;
-    font-weight: 800;
-}
-
-.hero-decoration {
-    position: absolute;
-    right: 35px;
-    top: 15px;
-    font-size: 145px;
-    color: rgba(255,255,255,0.10) !important;
-}
-
-/* SECTION HEADINGS */
-
-.section-title {
-    font-family: 'Lora', serif;
-    font-size: 26px;
+.brand-name {
+    font-family: var(--display);
+    font-size: 24px;
     font-weight: 700;
-    color: var(--navy) !important;
-    margin-bottom: 5px;
+    letter-spacing: 0.04em;
+    color: var(--text);
+    line-height: 1.1;
+}
+.brand-subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+/* ---------- Hero ---------- */
+.hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: center;
+    margin-bottom: 40px;
 }
 
-.section-subtitle {
-    color: var(--secondary) !important;
-    font-size: 14px;
-    margin-bottom: 22px;
+.hero-title {
+    font-family: var(--display);
+    font-size: clamp(30px, 3.4vw, 46px);
+    line-height: 1.12;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    margin-bottom: 14px;
 }
 
-/* FEATURE CARDS */
-
-.feature-card {
-    background: #FFFFFF !important;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 24px;
-    min-height: 170px;
-}
-
-.feature-icon {
-    font-size: 29px;
-    margin-bottom: 12px;
-}
-
-.feature-title {
-    color: var(--navy) !important;
-    font-weight: 800;
-    font-size: 17px;
-    margin-bottom: 8px;
-}
-
-.feature-text {
-    color: var(--secondary) !important;
-    font-size: 13px;
+.hero-description {
+    max-width: 560px;
+    color: var(--muted);
+    font-size: 16px;
     line-height: 1.7;
 }
 
-/* CONTAINERS */
+.hero-points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    margin-top: 22px;
+    padding: 0;
+    list-style: none;
+}
+.hero-points li {
+    position: relative;
+    padding-left: 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+}
+.hero-points li::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 7px;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--violet);
+}
 
+.slate {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 34px 28px 22px;
+}
+.slate-row {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+.cell {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(3, 20px);
+    grid-template-columns: repeat(2, 20px);
+    gap: 12px;
+    padding: 16px 14px;
+    background: var(--raised);
+    border-radius: 12px;
+}
+.cell .d {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--dot-off);
+}
+.cell .d.on {
+    background: var(--violet);
+    box-shadow: 0 0 14px rgba(139,92,246,.55);
+    animation: raise .5s ease-out both;
+    animation-delay: var(--delay);
+}
+@keyframes raise {
+    from { opacity: 0; transform: scale(.4); }
+    to   { opacity: 1; transform: scale(1); }
+}
+.slate-caption {
+    text-align: center;
+    margin-top: 20px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+/* ---------- Panels ---------- */
 [data-testid="stVerticalBlockBorderWrapper"] {
-    border-color: var(--border) !important;
-    background: #FFFFFF !important;
+    background: var(--panel) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 16px !important;
 }
 
-/* FILE UPLOADER */
-
-div[data-testid="stFileUploader"] {
-    background: #FFFFFF !important;
-    border: 1px dashed #638C80 !important;
-    border-radius: 13px;
-    padding: 17px;
+.panel-heading {
+    font-family: var(--display);
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+}
+.panel-description {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+    margin-bottom: 18px;
 }
 
+/* ---------- Tabs ---------- */
+.stTabs [data-baseweb="tab-list"] {
+    background: var(--bg) !important;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 4px;
+    gap: 4px;
+}
+.stTabs [data-baseweb="tab"] {
+    border-radius: 7px;
+    background: transparent !important;
+}
+.stTabs [data-baseweb="tab"] p,
+.stTabs [data-baseweb="tab"] span {
+    color: var(--muted) !important;
+    font-weight: 600 !important;
+    font-size: 14px !important;
+}
+.stTabs [aria-selected="true"] { background: var(--raised) !important; }
+.stTabs [aria-selected="true"] p,
+.stTabs [aria-selected="true"] span { color: var(--text) !important; }
+.stTabs [data-baseweb="tab-highlight"] { background: var(--violet) !important; }
+.stTabs [data-baseweb="tab-border"] { display: none; }
+
+/* ---------- File upload ---------- */
 div[data-testid="stFileUploader"] section {
-    background: #FFFFFF !important;
-    border: none !important;
+    background: var(--bg) !important;
+    border: 1.5px dashed #5B4A8F !important;
+    border-radius: 12px !important;
 }
-
-div[data-testid="stFileUploader"] section > div {
-    background: #FFFFFF !important;
-}
-
 div[data-testid="stFileUploader"] label,
 div[data-testid="stFileUploader"] p,
 div[data-testid="stFileUploader"] span,
-div[data-testid="stFileUploader"] small,
-div[data-testid="stFileUploader"] [data-testid="stMarkdownContainer"] {
-    color: var(--ink) !important;
+div[data-testid="stFileUploader"] small {
+    color: var(--text) !important;
+    font-size: 14px !important;
 }
-
+div[data-testid="stFileUploader"] small { color: var(--muted) !important; }
+div[data-testid="stFileUploader"] svg { fill: var(--violet-soft) !important; }
 div[data-testid="stFileUploader"] button {
-    background: var(--navy) !important;
-    color: #FFFFFF !important;
-    border: none !important;
+    background: var(--raised) !important;
+    border: 1px solid #5B4A8F !important;
+    border-radius: 8px !important;
 }
+div[data-testid="stFileUploader"] button p,
+div[data-testid="stFileUploader"] button span { color: var(--text) !important; }
 
-div[data-testid="stFileUploader"] button * {
-    color: #FFFFFF !important;
+/* ---------- Camera ---------- */
+div[data-testid="stCameraInput"] {
+    background: var(--bg) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 12px !important;
+    overflow: hidden !important;
 }
+div[data-testid="stCameraInput"] * { font-family: var(--body) !important; }
+div[data-testid="stCameraInput"] label p,
+div[data-testid="stCameraInput"] small,
+div[data-testid="stCameraInput"] span { color: var(--text) !important; }
+div[data-testid="stCameraInput"] button {
+    background: var(--raised) !important;
+    border: 1px solid #5B4A8F !important;
+    color: var(--text) !important;
+}
+div[data-testid="stCameraInput"] button p,
+div[data-testid="stCameraInput"] button span { color: var(--text) !important; }
+div[data-testid="stCameraInput"] video { background: #0B0911 !important; }
 
-/* PRIMARY BUTTONS */
-
+/* ---------- Buttons ---------- */
 .stButton > button {
-    background: var(--teal) !important;
-    color: #FFFFFF !important;
-    border: 1px solid var(--teal) !important;
-    border-radius: 10px;
+    background: var(--violet-strong) !important;
+    border: 1px solid #8A63F0 !important;
+    border-radius: 10px !important;
     min-height: 46px;
-    font-weight: 700;
+    font-family: var(--body) !important;
+    font-size: 15px !important;
+    transition: background .15s ease;
 }
-
-.stButton > button:hover {
-    background: var(--navy) !important;
-    border-color: var(--navy) !important;
-    color: #FFFFFF !important;
-}
-
 .stButton > button p,
 .stButton > button span {
     color: #FFFFFF !important;
+    font-weight: 600 !important;
+}
+.stButton > button:hover { background: #7F56F0 !important; }
+.stButton > button:focus-visible,
+div[data-testid="stFileUploader"] button:focus-visible,
+div[data-testid="stCameraInput"] button:focus-visible {
+    outline: 2px solid var(--violet-soft) !important;
+    outline-offset: 2px;
 }
 
-/* INPUTS */
-
+/* ---------- Inputs ---------- */
 .stTextInput input,
 .stTextArea textarea,
 .stNumberInput input {
-    color: var(--ink) !important;
-    background: #FFFFFF !important;
-    border-color: var(--border) !important;
+    background: var(--bg) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--line) !important;
+    font-family: var(--body) !important;
 }
-
-.stTextInput label,
-.stTextArea label {
-    color: var(--navy) !important;
-}
-
-/* CAPTIONS */
+.stTextInput input::placeholder,
+.stTextArea textarea::placeholder { color: var(--muted) !important; opacity: 1 !important; }
+.stTextInput label p,
+.stTextArea label p,
+.stNumberInput label p { color: var(--text) !important; font-weight: 600 !important; }
 
 [data-testid="stCaptionContainer"],
-[data-testid="stCaptionContainer"] p {
-    color: var(--secondary) !important;
+[data-testid="stCaptionContainer"] p { color: var(--muted) !important; font-size: 13px !important; }
+
+/* ---------- Alerts ---------- */
+[data-testid="stAlert"] {
+    background: var(--raised) !important;
+    border: 1px solid var(--line) !important;
+    border-left: 3px solid var(--violet) !important;
+    border-radius: 10px !important;
 }
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] span,
+[data-testid="stAlert"] div { color: var(--text) !important; }
 
-/* METRICS */
-
-[data-testid="stMetricLabel"],
-[data-testid="stMetricLabel"] p {
-    color: var(--secondary) !important;
-}
-
-[data-testid="stMetricValue"] {
-    color: var(--navy) !important;
-}
-
-/* TABS */
-
-.stTabs [data-baseweb="tab"] {
-    color: var(--secondary) !important;
-    font-weight: 700;
-}
-
-.stTabs [aria-selected="true"] {
-    color: var(--navy) !important;
-}
-
-.stTabs [data-baseweb="tab-highlight"] {
-    background: var(--teal) !important;
-}
-
-/* EXPANDERS */
-
+/* ---------- Expanders, spinner, misc ---------- */
 [data-testid="stExpander"] {
-    background: #FFFFFF !important;
-    border: 1px solid var(--border) !important;
-    border-radius: 10px;
+    background: var(--bg) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
 }
-
 [data-testid="stExpander"] summary,
 [data-testid="stExpander"] summary p,
-[data-testid="stExpander"] summary span {
-    color: var(--navy) !important;
-}
+[data-testid="stExpander"] summary span { color: var(--text) !important; font-weight: 600 !important; }
+[data-testid="stSpinner"] p,
+[data-testid="stSpinner"] span { color: var(--text) !important; }
+[data-testid="stMetricValue"] { color: var(--text) !important; }
+[data-testid="stMetricLabel"] p { color: var(--muted) !important; }
+hr { border-color: var(--line) !important; }
 
-/* ALERTS */
-
-[data-testid="stAlert"] {
+/* ---------- Empty state ---------- */
+.empty-state {
+    border: 1.5px dashed var(--line);
     border-radius: 12px;
+    padding: 44px 24px;
+    text-align: center;
+    margin-top: 8px;
+}
+.empty-state .cell {
+    display: inline-grid;
+    grid-template-rows: repeat(3, 11px);
+    grid-template-columns: repeat(2, 11px);
+    gap: 8px;
+    padding: 10px;
+    margin-bottom: 16px;
+}
+.empty-state .cell .d { width: 11px; height: 11px; animation: none; box-shadow: none; }
+.empty-title {
+    font-family: var(--display);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 6px;
+}
+.empty-description { color: var(--muted); font-size: 14px; line-height: 1.7; }
+
+.hint-box {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    color: var(--muted);
+    font-size: 14px;
 }
 
-[data-testid="stAlert"] p,
-[data-testid="stAlert"] span {
-    color: var(--ink) !important;
+/* ---------- Alphabet ---------- */
+.alphabet-section { margin-top: 48px; }
+.alphabet-heading {
+    font-family: var(--display);
+    font-size: 26px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 6px;
 }
-
-/* SELECT BOXES */
-
-div[data-baseweb="select"] > div {
-    background: #FFFFFF !important;
-    border-color: var(--border) !important;
-    color: var(--ink) !important;
+.alphabet-description {
+    font-size: 15px;
+    color: var(--muted);
+    margin-bottom: 20px;
+    line-height: 1.6;
+    max-width: 640px;
 }
-
-div[data-baseweb="select"] span {
-    color: var(--ink) !important;
+.braille-grid {
+    display: grid;
+    grid-template-columns: repeat(13, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
 }
-
-/* CHECKBOXES */
-
-[data-testid="stCheckbox"] label,
-[data-testid="stCheckbox"] p,
-[data-testid="stCheckbox"] span {
-    color: var(--ink) !important;
+.braille-tile {
+    background: var(--panel);
+    padding: 14px 4px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
 }
-
-/* DIVIDERS */
-
-hr {
-    border-color: var(--border) !important;
+.braille-letter {
+    font-family: var(--display);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--violet-soft);
 }
-
-/* FOOTER */
+.tile-cell {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(3, 9px);
+    grid-template-columns: repeat(2, 9px);
+    gap: 5px;
+}
+.tile-cell .d { width: 9px; height: 9px; border-radius: 50%; background: var(--dot-off); }
+.tile-cell .d.on { background: var(--violet); box-shadow: 0 0 6px rgba(139,92,246,.6); }
+.braille-number { color: var(--muted); font-size: 12px; }
+.alphabet-note {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+    margin-top: 14px;
+    max-width: 700px;
+}
 
 .footer {
     text-align: center;
-    color: var(--secondary) !important;
-    font-size: 12px;
-    padding-top: 40px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+    padding-top: 44px;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+    .hero { grid-template-columns: 1fr; gap: 28px; }
+    .braille-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+    .block-container { padding: 1rem; }
+    .braille-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .cell { grid-template-rows: repeat(3, 14px); grid-template-columns: repeat(2, 14px); gap: 8px; padding: 12px 10px; }
+    .cell .d { width: 14px; height: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cell .d.on { animation: none; }
 }
 </style>
 """, unsafe_allow_html=True)
 
-
-# BRAND AND HERO
-
 st.markdown("""
-<div class="brand">
-    <span class="brand-mark">⠿</span> TACTIQ
-</div>
-
-<div class="hero">
-    <div class="hero-decoration">⠿</div>
-    <div class="hero-tag">BRAILLE ACCESSIBILITY COMPANION</div>
-    <h1>Braille, made readable.</h1>
-    <p>
-        Translate Braille documents into readable English,
-        listen to their contents, and inspect individual cells
-        for possible errors.
-    </p>
+<div class="top-header">
+    <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+            <i class="on"></i><i></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i>
+        </div>
+        <div>
+            <div class="brand-name">TACTIQ</div>
+            <div class="brand-subtitle">Braille document analysis</div>
+        </div>
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
+st.markdown(f"""
+<div class="hero">
+<div>
+<div class="hero-title">Read, translate and check Braille documents</div>
+<div class="hero-description">
+Take a photo or upload a Braille document. TACTIQ recognizes the dots, translates them to text,
+reads the result aloud and flags dots that look wrong.
+</div>
+<ul class="hero-points">
+<li>Braille recognition</li>
+<li>Text translation</li>
+<li>Read aloud</li>
+<li>Error detection</li>
+</ul>
+</div>
+<div class="slate" role="img" aria-label="The word tactiq written in Braille">
+<div class="slate-row">{hero_cells}</div>
+<div class="slate-caption">&ldquo;tactiq&rdquo; in uncontracted Braille</div>
+</div>
+</div>
+""", unsafe_allow_html=True)
 
-# FEATURES
+left, right = st.columns([1, 1.05], gap="large")
 
-st.markdown(
-    '<div class="section-title">'
-    'One document. Two ways to understand.'
-    '</div>',
-    unsafe_allow_html=True
-)
+selected_file = None
+data = None
+name = None
+file_id = None
 
-st.markdown(
-    '<div class="section-subtitle">'
-    'Discover what you can do with TACTIQ.'
-    '</div>',
-    unsafe_allow_html=True
-)
+with left:
+    with st.container(border=True):
+        st.markdown("""
+<div class="panel-heading">Your document</div>
+<div class="panel-description">
+Use your camera or choose a file from your device.
+</div>
+""", unsafe_allow_html=True)
 
-c1, c2 = st.columns(2)
+        camera_tab, upload_tab = st.tabs([
+            "📷 Camera",
+            "📁 Upload file"
+        ])
 
-with c1:
-    st.markdown("""
-    <div class="feature-card">
-        <div class="feature-icon">📖</div>
-        <div class="feature-title">Translator & Reader</div>
-        <div class="feature-text">
-            Convert Braille into readable English text
-            and listen through audio playback.
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c2:
-    st.markdown("""
-    <div class="feature-card">
-        <div class="feature-icon">🔎</div>
-        <div class="feature-title">Document Inspector</div>
-        <div class="feature-text">
-            Examine recognized Braille cells, review
-            annotations, and identify possible errors.
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# UPLOAD SECTION
-
-st.markdown("<br>", unsafe_allow_html=True)
-
-st.markdown(
-    '<div class="section-title">'
-    'Start with your Braille document'
-    '</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="section-subtitle">'
-    'Upload a photograph, scanned page, or BRF document.'
-    '</div>',
-    unsafe_allow_html=True
-)
-
-with st.container(border=True):
-
-    st.markdown("### 📤 Upload document")
-
-    st.caption(
-        "Supported formats: JPG, JPEG, PNG, WEBP, BMP and BRF."
-    )
-
-    uploaded = st.file_uploader(
-        "Choose your document",
-        type=["jpg", "jpeg", "png", "webp", "bmp", "brf"],
-        key="document_upload"
-    )
-
-    if uploaded is not None:
-
-        data = uploaded.getvalue()
-        name = uploaded.name
-        file_id = (name, len(data))
-
-        if name.lower().endswith(".brf"):
-            st.success(f"Selected document: {name}")
-
-        else:
-            st.image(
-                data,
-                caption=name,
-                use_container_width=True
+        with camera_tab:
+            camera_file = st.camera_input(
+                "Hold the Braille page flat in front of the camera",
+                key="camera_capture"
             )
 
-        if st.button(
-            "Translate and inspect document",
-            type="primary",
-            use_container_width=True
-        ):
+        with upload_tab:
+            uploaded_file = st.file_uploader(
+                "Choose a Braille document",
+                type=["jpg", "jpeg", "png", "webp", "bmp", "brf"],
+                key="document_upload"
+            )
 
-            try:
+        if uploaded_file is not None:
+            selected_file = uploaded_file
+        elif camera_file is not None:
+            selected_file = camera_file
 
-                with st.spinner(
-                    "Processing your Braille document..."
-                ):
+        if selected_file is not None:
+            data = selected_file.getvalue()
 
-                    result = service.process_document(
-                        data,
-                        name
-                    )
+            name = (
+                selected_file.name
+                if hasattr(selected_file, "name")
+                else "camera_capture.jpg"
+            )
 
-                    st.session_state["result"] = (
-                        file_id,
-                        result
-                    )
+            file_id = (
+                name,
+                hashlib.sha256(data).hexdigest()
+            )
 
-            except HTTPException as e:
+            st.markdown("---")
+            st.markdown("**Selected document**")
 
-                st.session_state.pop("result", None)
-                st.error(e.detail)
+            if name.lower().endswith(".brf"):
+                st.success(f"Selected BRF document: {name}")
+            else:
+                st.image(
+                    data,
+                    caption=name,
+                    use_container_width=True
+                )
 
-            except Exception as e:
+            if st.button(
+                "Analyze document",
+                type="primary",
+                use_container_width=True
+            ):
+                try:
+                    with st.spinner("Analyzing your Braille document..."):
+                        result = service.process_document(data, name)
+                        st.session_state["result"] = (file_id, result)
 
-                st.session_state.pop("result", None)
-                st.error(f"Processing failed: {e}")
+                except HTTPException as e:
+                    st.session_state.pop("result", None)
+                    st.error(e.detail)
+
+                except Exception as e:
+                    st.session_state.pop("result", None)
+                    st.error(f"Processing failed: {e}")
+
+        else:
+            st.markdown("""
+<div class="hint-box">
+Take a photo or upload a file to get started.
+</div>
+""", unsafe_allow_html=True)
+
+with right:
+    with st.container(border=True):
+        st.markdown("""
+<div class="panel-heading">Results</div>
+<div class="panel-description">
+The recognized Braille, its translation and any quality issues found.
+</div>
+""", unsafe_allow_html=True)
 
         saved = st.session_state.get("result")
 
-        if saved and saved[0] == file_id:
-
-            st.success("Document processed successfully.")
-
+        if saved and file_id and saved[0] == file_id:
+            st.success("Analysis complete.")
             st.divider()
 
             render_results(
@@ -495,17 +634,60 @@ with st.container(border=True):
                 key="current"
             )
 
-    else:
+        else:
+            st.markdown(f"""
+<div class="empty-state">
+{braille_cell([1, 4, 5], "cell")}
+<div class="empty-title">No results yet</div>
+<div class="empty-description">
+Analyze a document and its translation, audio and<br>quality check will show up here.
+</div>
+</div>
+""", unsafe_allow_html=True)
 
-        st.info(
-            "Upload a Braille document to begin."
-        )
+braille_alphabet = [
+    ("A", [1]), ("B", [1, 2]), ("C", [1, 4]),
+    ("D", [1, 4, 5]), ("E", [1, 5]), ("F", [1, 2, 4]),
+    ("G", [1, 2, 4, 5]), ("H", [1, 2, 5]), ("I", [2, 4]),
+    ("J", [2, 4, 5]), ("K", [1, 3]), ("L", [1, 2, 3]),
+    ("M", [1, 3, 4]), ("N", [1, 3, 4, 5]), ("O", [1, 3, 5]),
+    ("P", [1, 2, 3, 4]), ("Q", [1, 2, 3, 4, 5]),
+    ("R", [1, 2, 3, 5]), ("S", [2, 3, 4]), ("T", [2, 3, 4, 5]),
+    ("U", [1, 3, 6]), ("V", [1, 2, 3, 6]), ("W", [2, 4, 5, 6]),
+    ("X", [1, 3, 4, 6]), ("Y", [1, 3, 4, 5, 6]), ("Z", [1, 3, 5, 6])
+]
 
+tiles = ""
+for letter, active_dots in braille_alphabet:
+    dots_html = "".join(
+        f'<i class="d{" on" if n in active_dots else ""}"></i>'
+        for n in range(1, 7)
+    )
+    dots_text = "-".join(str(d) for d in active_dots)
+    tiles += f"""
+<div class="braille-tile">
+<div class="braille-letter">{letter}</div>
+<div class="tile-cell">{dots_html}</div>
+<div class="braille-number">{dots_text}</div>
+</div>
+"""
 
-# FOOTER
+st.markdown(f"""
+<div class="alphabet-section">
+<div class="alphabet-heading">The Braille alphabet</div>
+<div class="alphabet-description">
+Each letter is a pattern of raised dots in a cell of six positions. The numbers under each letter show which dots are raised.
+</div>
+<div class="braille-grid">{tiles}</div>
+<div class="alphabet-note">
+These are the basic uncontracted English letters. Numbers, punctuation, capital letters and contractions use additional symbols.
+</div>
+</div>
+""", unsafe_allow_html=True)
 
 st.markdown("""
 <div class="footer">
-    TACTIQ · Braille Translator and Document Inspector
+TACTIQ: Braille document analysis and quality inspection<br>
+Making Braille documents easier to read, understand and verify.
 </div>
 """, unsafe_allow_html=True)
