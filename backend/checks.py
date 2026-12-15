@@ -1,9 +1,3 @@
-"""The two checks. A cell is red if it fails either one, otherwise green.
-
-Check 1 - cell clarity: are the dots of this cell easy to see?
-Check 2 - word and rule validity: is the word a real English word, and
-          does it follow the basic Grade 1 rules?
-"""
 import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -18,10 +12,10 @@ except Exception:
     zipf_frequency = None
     HAS_WORDFREQ = False
 
-# ---- tune these with your dataset ----
-CLARITY_MIN = 0.60       # Check 1: clarity score below this -> red
-MIN_ZIPF = 3.0           # Check 2: rarer than this -> "not a real word"
-SUGGEST_MIN_ZIPF = 3.0   # possible words must be at least this common
+CLARITY_MIN = 0.60             
+CLARITY_MIN_VALID_WORD = 0.40  
+MIN_ZIPF = 3.0                 
+SUGGEST_MIN_ZIPF = 3.0       
 MAX_OPTIONS = 3
 
 _WORD = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*")
@@ -42,17 +36,18 @@ def _mark(cell, check: str, note: str):
     cell.note = (cell.note + " " + note).strip()
 
 
-# ---------------- Check 1 ----------------
-def _clarity_problem(c) -> Optional[str]:
+def _clarity_problem(c, strict: bool = True) -> Optional[str]:
+    """Strict: normal thresholds plus faint-mark check.
+    Lenient (word already verified): hard floor only, faint marks ignored."""
+    floor = CLARITY_MIN if strict else CLARITY_MIN_VALID_WORD
     reasons = []
-    if c.confidence < CLARITY_MIN:
+    if c.confidence < floor:
         reasons.append(f"The dots are hard to see clearly (clarity {c.confidence:.2f}).")
-    if c.weak:
+    if strict and c.weak:
         reasons.append("A faint mark appears where a dot could be.")
     return " ".join(reasons) or None
 
 
-# ---------------- Check 2 ----------------
 def _core(text: str) -> str:
     return _EDGE.sub("", text)
 
@@ -73,6 +68,16 @@ def _word_problem(text: str, masks: List[int]) -> Optional[str]:
         if zipf_frequency(core.lower(), "en") < MIN_ZIPF:
             return f"'{core}' is not a recognised English word"
     return None
+
+
+def _is_verified_word(text: str, problem: Optional[str]) -> bool:
+    """True only when the dictionary is available, the word passed Check 2,
+    and it is made of letters (so numbers/punctuation-only tokens stay strict)."""
+    return (
+        problem is None
+        and HAS_WORDFREQ
+        and _WORD.fullmatch(_core(text)) is not None
+    )
 
 
 def _possible_words(word) -> List[Tuple[str, int]]:
@@ -108,18 +113,18 @@ def run_checks(lines) -> CheckResult:
 
     for li, line in enumerate(lines):
         for wi, word in enumerate(split_words(line)):
-            # Check 1
-            unclear = []
-            for c in word:
-                problem = _clarity_problem(c)
-                if problem:
-                    _mark(c, "clarity", problem)
-                    unclear.append(c.id)
-
-            # Check 2
             masks = [c.mask for c in word]
             text = masks_to_text(masks)
+
             problem = _word_problem(text, masks)
+            verified = _is_verified_word(text, problem)
+
+            unclear = []
+            for c in word:
+                cp = _clarity_problem(c, strict=not verified)
+                if cp:
+                    _mark(c, "clarity", cp)
+                    unclear.append(c.id)
 
             if problem:
                 options = _possible_words(word)

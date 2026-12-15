@@ -8,6 +8,11 @@ import numpy as np
 from .braille import dots_to_mask
 from .preprocessing import PreprocessResult
 
+STRAY_DEV = 0.5        
+WEAK_FILL = 0.5        
+STRAY_CONF_CAP = 0.55  
+DUP_CONF_CAP = 0.5    
+
 
 @dataclass
 class Dot:
@@ -290,7 +295,7 @@ def analyze(pre: PreprocessResult) -> Analysis:
                 (dot.y - ey) / d
             )
 
-            stray = row < 0 or row > 2 or dev > 0.4
+            stray = row < 0 or row > 2 or dev > STRAY_DEV
 
             buckets.setdefault(kk, []).append({
                 "dot": dot,
@@ -337,7 +342,7 @@ def analyze(pre: PreprocessResult) -> Analysis:
             for item in by_num.values():
                 pos = 1 - min(
                     1.0,
-                    item["dev"] / 0.4
+                    item["dev"] / STRAY_DEV
                 )
 
                 ratio = max(
@@ -357,10 +362,10 @@ def analyze(pre: PreprocessResult) -> Analysis:
             conf = min(confs)
 
             if strays:
-                conf = min(conf, 0.55)
+                conf = min(conf, STRAY_CONF_CAP)
 
             if dup:
-                conf = min(conf, 0.5)
+                conf = min(conf, DUP_CONF_CAP)
 
             cx = ph + k * P
 
@@ -396,7 +401,7 @@ def analyze(pre: PreprocessResult) -> Analysis:
                         binary[y1:y2, x1:x2].mean()
                     ) / 255.0
 
-                    if v >= 0.35:
+                    if v >= WEAK_FILL:
                         weak[n] = round(v, 2)
 
             bx = int(max(0, cx - 1.3 * r))
