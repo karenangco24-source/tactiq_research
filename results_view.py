@@ -1,4 +1,3 @@
-
 import base64
 import html
 
@@ -236,7 +235,7 @@ def render_results(r, key: str = "r"):
         if r.red_cells:
             st.warning(
                 f"{r.red_cells} cell(s) need additional review. "
-                "Check the highlighted words against the original document."
+                "See the Inspection tab for the cells to check."
             )
         else:
             st.success(
@@ -249,29 +248,11 @@ def render_results(r, key: str = "r"):
             st.info("No text could be translated from this document.")
 
         else:
-            parts = []
-
-            for segment in r.segments:
-                txt = html.escape(segment.text)
-
-                if segment.flag == "suspicious":
-                    txt = (
-                        '<span class="suspicious-word">'
-                        f'{txt}</span>'
-                    )
-
-                parts.append(txt)
-
             st.markdown(
                 '<div class="result-card">'
                 '<div class="translated-text">'
-                + "".join(parts) +
+                + html.escape(r.translated_text) +
                 '</div></div>',
-                unsafe_allow_html=True
-            )
-
-            st.markdown(
-                _swatch(RED_BG, "Translation needing review"),
                 unsafe_allow_html=True
             )
 

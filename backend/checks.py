@@ -2,8 +2,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from .translation import (CAPITAL, DIGIT_MASKS, LETTER_MASKS, NUMBER,
-                          masks_to_text, split_words)
+from .translation import masks_to_text, split_words, translate_masks
 
 try:
     from wordfreq import zipf_frequency
@@ -12,10 +11,10 @@ except Exception:
     zipf_frequency = None
     HAS_WORDFREQ = False
 
-CLARITY_MIN = 0.60             
-CLARITY_MIN_VALID_WORD = 0.40  
-MIN_ZIPF = 3.0                 
-SUGGEST_MIN_ZIPF = 3.0       
+CLARITY_MIN = 0.60
+CLARITY_MIN_VALID_WORD = 0.40
+MIN_ZIPF = 3.0
+SUGGEST_MIN_ZIPF = 3.0
 MAX_OPTIONS = 3
 
 _WORD = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*")
@@ -53,18 +52,13 @@ def _core(text: str) -> str:
 
 
 def _word_problem(text: str, masks: List[int]) -> Optional[str]:
-    if "\ufffd" in text:
-        return "it contains a dot pattern that is not a Grade 1 letter, number or punctuation mark"
-
-    for i, m in enumerate(masks):
-        nxt = masks[i + 1] if i + 1 < len(masks) else None
-        if m == CAPITAL and nxt not in LETTER_MASKS:
-            return "a capital sign is not followed by a letter"
-        if m == NUMBER and nxt not in DIGIT_MASKS:
-            return "a number sign is not followed by a digit"
+    _, problem = translate_masks(masks)
+    if problem:
+        return problem
 
     core = _core(text)
-    if HAS_WORDFREQ and _WORD.fullmatch(core):
+    # single letters (alphabet charts, initials) are not dictionary-checked
+    if HAS_WORDFREQ and len(core) > 1 and _WORD.fullmatch(core):
         if zipf_frequency(core.lower(), "en") < MIN_ZIPF:
             return f"'{core}' is not a recognised English word"
     return None
